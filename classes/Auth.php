@@ -422,6 +422,10 @@ class Auth {
         $email    = sanitize_email( $_POST['email'] );
         $password = $_POST['password'];
         $password_confirm = $_POST['password_confirm'];
+        $first_name = isset( $_POST['first_name'] ) ? sanitize_text_field( $_POST['first_name'] ) : '';
+        $last_name = isset( $_POST['last_name'] ) ? sanitize_text_field( $_POST['last_name'] ) : '';
+        $business_name = isset( $_POST['business_name'] ) ? sanitize_text_field( $_POST['business_name'] ) : '';
+        $business_slug = isset( $_POST['business_slug'] ) ? sanitize_title( $_POST['business_slug'] ) : '';
 
         if ( empty( $email ) || ! is_email( $email ) ) {
             wp_send_json_error( array( 'message' => __( 'Please provide a valid email address.', 'mobooking' ) ) );
@@ -440,8 +444,40 @@ class Auth {
             wp_send_json_error( array( 'message' => __( 'This email is already registered. Please login.', 'mobooking' ) ) );
         }
 
+        // Validate business slug for business owners
+        $is_business_owner_registration = ! isset( $_POST['inviter_id'] );
+        if ( $is_business_owner_registration ) {
+            if ( empty( $business_slug ) ) {
+                wp_send_json_error( array( 'message' => __( 'Business URL is required.', 'mobooking' ) ) );
+            }
+            
+            // Check if slug is already taken
+            if ( $this->is_business_slug_taken( $business_slug ) ) {
+                wp_send_json_error( array( 'message' => __( 'This business URL is already taken. Please choose another.', 'mobooking' ) ) );
+            }
+            
+            // Validate slug format
+            if ( ! preg_match( '/^[a-z0-9]+(-[a-z0-9]+)*$/', $business_slug ) ) {
+                wp_send_json_error( array( 'message' => __( 'Business URL can only contain lowercase letters, numbers, and hyphens.', 'mobooking' ) ) );
+            }
+        }
+
+        // Create user data array
+        $user_data = array(
+            'user_login' => $email,
+            'user_pass'  => $password,
+            'user_email' => $email,
+            'first_name' => $first_name,
+            'last_name'  => $last_name,
+        );
+
+        // Set display name if we have first and last name
+        if ( $first_name || $last_name ) {
+            $user_data['display_name'] = trim( $first_name . ' ' . $last_name );
+        }
+
         // Use email as username
-        $user_id = wp_create_user( $email, $password, $email );
+        $user_id = wp_insert_user( $user_data );
 
         if ( is_wp_error( $user_id ) ) {
             wp_send_json_error( array( 'message' => $user_id->get_error_message() ) );
@@ -492,6 +528,15 @@ class Auth {
             } else {
                 // Default registration: Business Owner
                 $user->set_role( self::ROLE_BUSINESS_OWNER );
+                
+                // Store business information
+                if ( ! empty( $business_name ) ) {
+                    update_user_meta( $user_id, 'mobooking_business_name', $business_name );
+                }
+                if ( ! empty( $business_slug ) ) {
+                    update_user_meta( $user_id, 'mobooking_business_slug', $business_slug );
+                }
+                
                 // Initialize default settings for the new business owner
                 if (class_exists('MoBooking\Classes\Settings')) {
                     \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
@@ -508,6 +553,28 @@ class Auth {
             ) );
         }
         wp_die();
+    }
+
+    /**
+     * Check if a business slug is already taken
+     *
+     * @param string $slug The slug to check
+     * @return bool True if taken, false otherwise
+     */
+    private function is_business_slug_taken( $slug ) {
+        global $wpdb;
+        
+        $query = $wpdb->prepare(
+            "SELECT user_id FROM {$wpdb->usermeta} 
+             WHERE meta_key = 'mobooking_business_slug' 
+             AND meta_value = %s 
+             LIMIT 1",
+            $slug
+        );
+        
+        $result = $wpdb->get_var( $query );
+        
+        return ! empty( $result );
     }
 
     public function handle_ajax_login() {

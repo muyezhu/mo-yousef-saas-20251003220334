@@ -83,9 +83,13 @@ function mobooking_scripts() {
     wp_enqueue_style( 'mobooking-style', get_stylesheet_uri(), array('mobooking-reset'), MOBOOKING_VERSION );
 
     if ( is_page_template( 'page-login.php' ) || is_page_template('page-register.php') ) {
-        wp_enqueue_script( 'mobooking-auth', MOBOOKING_THEME_URI . 'assets/js/auth.js', array( 'jquery' ), MOBOOKING_VERSION, true );
+        // Enqueue modern auth CSS
+        wp_enqueue_style( 'mobooking-auth-modern', MOBOOKING_THEME_URI . 'assets/css/auth-modern.css', array(), MOBOOKING_VERSION );
+        
+        // Enqueue modern auth JS
+        wp_enqueue_script( 'mobooking-auth-modern', MOBOOKING_THEME_URI . 'assets/js/auth-modern.js', array( 'jquery' ), MOBOOKING_VERSION, true );
         wp_localize_script(
-            'mobooking-auth',
+            'mobooking-auth-modern',
             'mobooking_auth_params',
             array(
                 'ajax_url' => admin_url( 'admin-ajax.php' ),
