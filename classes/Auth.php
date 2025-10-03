@@ -419,94 +419,143 @@ class Auth {
     public function handle_ajax_registration() {
         check_ajax_referer( self::REGISTER_NONCE_ACTION, 'nonce' );
 
-        $email    = sanitize_email( $_POST['email'] );
-        $password = $_POST['password'];
-        $password_confirm = $_POST['password_confirm'];
+        $first_name    = isset( $_POST['first_name'] ) ? sanitize_text_field( wp_unslash( $_POST['first_name'] ) ) : '';
+        $last_name     = isset( $_POST['last_name'] ) ? sanitize_text_field( wp_unslash( $_POST['last_name'] ) ) : '';
+        $email         = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+        $password      = isset( $_POST['password'] ) ? (string) $_POST['password'] : '';
+        $password_confirm = isset( $_POST['password_confirm'] ) ? (string) $_POST['password_confirm'] : '';
+        $company_name  = isset( $_POST['company_name'] ) ? sanitize_text_field( wp_unslash( $_POST['company_name'] ) ) : '';
+        $business_slug = isset( $_POST['business_slug'] ) ? sanitize_title( wp_unslash( $_POST['business_slug'] ) ) : '';
+        $is_invitation = isset( $_POST['inviter_id'] ) && isset( $_POST['role_to_assign'] );
+
+        if ( empty( $first_name ) || empty( $last_name ) ) {
+            wp_send_json_error( array( 'message' => __( 'Please add your first and last name.', 'mobooking' ) ) );
+        }
 
         if ( empty( $email ) || ! is_email( $email ) ) {
             wp_send_json_error( array( 'message' => __( 'Please provide a valid email address.', 'mobooking' ) ) );
         }
-        if ( empty( $password ) ) {
-            wp_send_json_error( array( 'message' => __( 'Please enter a password.', 'mobooking' ) ) );
+        if ( empty( $password ) || empty( $password_confirm ) ) {
+            wp_send_json_error( array( 'message' => __( 'Password fields cannot be empty.', 'mobooking' ) ) );
         }
         if ( $password !== $password_confirm ) {
             wp_send_json_error( array( 'message' => __( 'Passwords do not match.', 'mobooking' ) ) );
         }
-        if ( strlen( $password ) < 8 ) { // Example: enforce minimum password length
+        if ( strlen( $password ) < 8 ) {
             wp_send_json_error( array( 'message' => __( 'Password must be at least 8 characters long.', 'mobooking' ) ) );
+        }
+
+        if ( ! $is_invitation ) {
+            if ( empty( $company_name ) ) {
+                wp_send_json_error( array( 'message' => __( 'Please provide your company name.', 'mobooking' ) ) );
+            }
+
+            if ( empty( $business_slug ) && ! empty( $company_name ) ) {
+                $business_slug = sanitize_title( $company_name );
+            }
         }
 
         if ( username_exists( $email ) || email_exists( $email ) ) {
             wp_send_json_error( array( 'message' => __( 'This email is already registered. Please login.', 'mobooking' ) ) );
         }
 
-        // Use email as username
         $user_id = wp_create_user( $email, $password, $email );
 
         if ( is_wp_error( $user_id ) ) {
             wp_send_json_error( array( 'message' => $user_id->get_error_message() ) );
-        } else {
-            $user = new \WP_User( $user_id );
+        }
 
-            // Check if this is a worker registration
-            if ( isset( $_POST['inviter_id'] ) && isset( $_POST['role_to_assign'] ) ) {
-                $inviter_id = absint( $_POST['inviter_id'] );
-                $role_to_assign = sanitize_text_field( $_POST['role_to_assign'] );
+        $user = new \WP_User( $user_id );
 
-                // Validate the role
-                $worker_roles = [self::ROLE_WORKER_STAFF]; // Only staff can be assigned now
-                if ( $inviter_id > 0 && in_array( $role_to_assign, $worker_roles ) ) {
-                    // Ensure inviter is a business owner (optional, but good practice)
-                    $inviter_user = get_userdata( $inviter_id );
-                    if ( $inviter_user && in_array( self::ROLE_BUSINESS_OWNER, (array) $inviter_user->roles ) ) {
-                        $user->set_role( $role_to_assign );
-                        update_user_meta( $user_id, self::META_KEY_OWNER_ID, $inviter_id );
-                        // TODO: Consider if workers need default settings initialized or a different set
+        $display_name = trim( $first_name . ' ' . $last_name );
+        if ( empty( $display_name ) && ! empty( $company_name ) ) {
+            $display_name = $company_name;
+        }
+        if ( empty( $display_name ) ) {
+            $display_name = $email;
+        }
 
-                        // If registration was via token, delete the token
-                        if ( isset( $_POST['invitation_token'] ) ) {
-                            $invitation_token = sanitize_text_field( $_POST['invitation_token'] );
-                            if ( ! empty( $invitation_token ) ) {
-                                delete_transient( 'mobooking_invitation_' . $invitation_token );
-                            }
-                        }
-                    } else {
-                        // Handle error: inviter is not a business owner or doesn't exist
-                        // For now, we'll let it fall through to business owner registration,
-                        // or you could send an error.
-                        // wp_delete_user( $user_id ); // Clean up created user
-                        // wp_send_json_error( array( 'message' => __( 'Invalid inviter ID or inviter is not a business owner.', 'mobooking' ) ) );
-                        // For this subtask, falling through to default owner role if inviter check fails.
-                        $user->set_role( self::ROLE_BUSINESS_OWNER );
-                        if (class_exists('MoBooking\Classes\Settings')) {
-                            \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
+        wp_update_user(
+            array(
+                'ID'           => $user_id,
+                'first_name'   => $first_name,
+                'last_name'    => $last_name,
+                'display_name' => $display_name,
+            )
+        );
+
+        $assign_owner_defaults = function () use ( $user, $user_id, $company_name, $business_slug, $email ) {
+            $user->set_role( self::ROLE_BUSINESS_OWNER );
+
+            if ( class_exists( '\\MoBooking\\Classes\\Settings' ) ) {
+                \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
+
+                $settings_manager = new Settings();
+                $base_slug        = ! empty( $business_slug ) ? sanitize_title( $business_slug ) : sanitize_title( $company_name );
+
+                if ( empty( $base_slug ) ) {
+                    $base_slug = sanitize_title( $email );
+                }
+                if ( empty( $base_slug ) ) {
+                    $base_slug = 'business-' . $user_id;
+                }
+
+                $unique_slug = $base_slug;
+                $suffix      = 2;
+
+                while ( ! $settings_manager->is_business_slug_unique( $unique_slug, $user_id ) ) {
+                    $unique_slug = $base_slug . '-' . $suffix;
+                    $suffix++;
+
+                    if ( $suffix > 50 ) {
+                        $unique_slug = $base_slug . '-' . strtolower( wp_generate_password( 4, false ) );
+                        break;
+                    }
+                }
+
+                $settings_manager->update_setting( $user_id, 'biz_name', $company_name );
+                $settings_manager->update_setting( $user_id, 'bf_business_slug', $unique_slug );
+            }
+        };
+
+        if ( $is_invitation ) {
+            $inviter_id     = absint( $_POST['inviter_id'] );
+            $role_to_assign = sanitize_text_field( wp_unslash( $_POST['role_to_assign'] ) );
+            $worker_roles   = [ self::ROLE_WORKER_STAFF ];
+
+            if ( $inviter_id > 0 && in_array( $role_to_assign, $worker_roles, true ) ) {
+                $inviter_user = get_userdata( $inviter_id );
+
+                if ( $inviter_user && in_array( self::ROLE_BUSINESS_OWNER, (array) $inviter_user->roles, true ) ) {
+                    $user->set_role( $role_to_assign );
+                    update_user_meta( $user_id, self::META_KEY_OWNER_ID, $inviter_id );
+
+                    if ( isset( $_POST['invitation_token'] ) ) {
+                        $invitation_token = sanitize_text_field( wp_unslash( $_POST['invitation_token'] ) );
+                        if ( ! empty( $invitation_token ) ) {
+                            delete_transient( 'mobooking_invitation_' . $invitation_token );
                         }
                     }
                 } else {
-                    // Invalid role or inviter_id, assign default business owner role
-                    $user->set_role( self::ROLE_BUSINESS_OWNER );
-                    if (class_exists('MoBooking\Classes\Settings')) {
-                        \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
-                    }
+                    $assign_owner_defaults();
                 }
             } else {
-                // Default registration: Business Owner
-                $user->set_role( self::ROLE_BUSINESS_OWNER );
-                // Initialize default settings for the new business owner
-                if (class_exists('MoBooking\Classes\Settings')) {
-                    \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
-                }
+                $assign_owner_defaults();
             }
-
-            // Log the user in
-            wp_set_current_user( $user_id, $email );
-            wp_set_auth_cookie( $user_id, true, is_ssl() );
-
-            wp_send_json_success( array(
-                'message' => __( 'Registration successful. Redirecting to your dashboard...', 'mobooking' ),
-                'redirect_url' => home_url( '/dashboard/' )
-            ) );
+        } else {
+            $assign_owner_defaults();
         }
+
+        wp_set_current_user( $user_id, $email );
+        wp_set_auth_cookie( $user_id, true, is_ssl() );
+
+        wp_send_json_success(
+            array(
+                'message'      => __( 'Registration successful. Redirecting to your dashboard...', 'mobooking' ),
+                'redirect_url' => home_url( '/dashboard/' ),
+            )
+        );
+
         wp_die();
     }
 

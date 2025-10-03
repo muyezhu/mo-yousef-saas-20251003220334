@@ -93,6 +93,21 @@ function mobooking_scripts() {
                 'register_nonce' => wp_create_nonce( MoBooking\Classes\Auth::REGISTER_NONCE_ACTION ),
             )
         );
+        wp_localize_script(
+            'mobooking-auth',
+            'mbAuthI18n',
+            array(
+                'loggingIn'        => __( 'Logging in...', 'mobooking' ),
+                'registering'      => __( 'Creating account...', 'mobooking' ),
+                'missingPersonal'  => __( 'Please add your first and last name.', 'mobooking' ),
+                'invalidEmail'     => __( 'Enter a valid email address.', 'mobooking' ),
+                'missingCompany'   => __( 'Please provide your company name.', 'mobooking' ),
+                'missingSlug'      => __( 'Please choose a business slug.', 'mobooking' ),
+                'missingPassword'  => __( 'Password fields cannot be empty.', 'mobooking' ),
+                'passwordMismatch' => __( 'Passwords do not match.', 'mobooking' ),
+                'passwordLength'   => __( 'Password must be at least 8 characters long.', 'mobooking' ),
+            )
+        );
     }
 
     // For Public Booking Form page (standard page template OR slug-based route)
