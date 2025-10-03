@@ -419,7 +419,7 @@ class Auth {
     public function handle_ajax_registration() {
         check_ajax_referer( self::REGISTER_NONCE_ACTION, 'nonce' );
 
-        $email    = sanitize_email( $_POST['email'] );
+        $email = sanitize_email( $_POST['email'] );
         $password = $_POST['password'];
         $password_confirm = $_POST['password_confirm'];
 
@@ -432,15 +432,26 @@ class Auth {
         if ( $password !== $password_confirm ) {
             wp_send_json_error( array( 'message' => __( 'Passwords do not match.', 'mobooking' ) ) );
         }
-        if ( strlen( $password ) < 8 ) { // Example: enforce minimum password length
+        if ( strlen( $password ) < 8 ) {
             wp_send_json_error( array( 'message' => __( 'Password must be at least 8 characters long.', 'mobooking' ) ) );
         }
 
         if ( username_exists( $email ) || email_exists( $email ) ) {
             wp_send_json_error( array( 'message' => __( 'This email is already registered. Please login.', 'mobooking' ) ) );
         }
+        
+        $is_invitation = isset( $_POST['inviter_id'] ) && ! empty( $_POST['inviter_id'] );
+        
+        if ( ! $is_invitation ) {
+            $first_name = sanitize_text_field( $_POST['first_name'] );
+            $last_name = sanitize_text_field( $_POST['last_name'] );
+            $company_name = sanitize_text_field( $_POST['company_name'] );
 
-        // Use email as username
+            if ( empty( $first_name ) || empty( $last_name ) || empty( $company_name ) ) {
+                wp_send_json_error( array( 'message' => __( 'Please fill out all fields.', 'mobooking' ) ) );
+            }
+        }
+
         $user_id = wp_create_user( $email, $password, $email );
 
         if ( is_wp_error( $user_id ) ) {
@@ -448,57 +459,40 @@ class Auth {
         } else {
             $user = new \WP_User( $user_id );
 
-            // Check if this is a worker registration
-            if ( isset( $_POST['inviter_id'] ) && isset( $_POST['role_to_assign'] ) ) {
+            if ( $is_invitation ) {
                 $inviter_id = absint( $_POST['inviter_id'] );
                 $role_to_assign = sanitize_text_field( $_POST['role_to_assign'] );
 
-                // Validate the role
-                $worker_roles = [self::ROLE_WORKER_STAFF]; // Only staff can be assigned now
-                if ( $inviter_id > 0 && in_array( $role_to_assign, $worker_roles ) ) {
-                    // Ensure inviter is a business owner (optional, but good practice)
-                    $inviter_user = get_userdata( $inviter_id );
-                    if ( $inviter_user && in_array( self::ROLE_BUSINESS_OWNER, (array) $inviter_user->roles ) ) {
-                        $user->set_role( $role_to_assign );
-                        update_user_meta( $user_id, self::META_KEY_OWNER_ID, $inviter_id );
-                        // TODO: Consider if workers need default settings initialized or a different set
+                $user->set_role( $role_to_assign );
+                update_user_meta( $user_id, self::META_KEY_OWNER_ID, $inviter_id );
 
-                        // If registration was via token, delete the token
-                        if ( isset( $_POST['invitation_token'] ) ) {
-                            $invitation_token = sanitize_text_field( $_POST['invitation_token'] );
-                            if ( ! empty( $invitation_token ) ) {
-                                delete_transient( 'mobooking_invitation_' . $invitation_token );
-                            }
-                        }
-                    } else {
-                        // Handle error: inviter is not a business owner or doesn't exist
-                        // For now, we'll let it fall through to business owner registration,
-                        // or you could send an error.
-                        // wp_delete_user( $user_id ); // Clean up created user
-                        // wp_send_json_error( array( 'message' => __( 'Invalid inviter ID or inviter is not a business owner.', 'mobooking' ) ) );
-                        // For this subtask, falling through to default owner role if inviter check fails.
-                        $user->set_role( self::ROLE_BUSINESS_OWNER );
-                        if (class_exists('MoBooking\Classes\Settings')) {
-                            \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
-                        }
-                    }
-                } else {
-                    // Invalid role or inviter_id, assign default business owner role
-                    $user->set_role( self::ROLE_BUSINESS_OWNER );
-                    if (class_exists('MoBooking\Classes\Settings')) {
-                        \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
-                    }
+                if ( isset( $_POST['invitation_token'] ) ) {
+                    delete_transient( 'mobooking_invitation_' . sanitize_text_field( $_POST['invitation_token'] ) );
                 }
             } else {
-                // Default registration: Business Owner
+                // Business Owner Registration
                 $user->set_role( self::ROLE_BUSINESS_OWNER );
-                // Initialize default settings for the new business owner
-                if (class_exists('MoBooking\Classes\Settings')) {
+                
+                wp_update_user( array(
+                    'ID' => $user_id,
+                    'first_name' => $first_name,
+                    'last_name' => $last_name
+                ) );
+
+                if ( class_exists( 'MoBooking\Classes\Settings' ) ) {
+                    $settings_manager = new Settings();
                     \MoBooking\Classes\Settings::initialize_default_settings( $user_id );
+
+                    $slug = sanitize_title( $company_name );
+                    $original_slug = $slug;
+                    $counter = 1;
+                    while ( ! $settings_manager->is_business_slug_unique( $slug, $user_id ) ) {
+                        $slug = $original_slug . '-' . $counter++;
+                    }
+                    $settings_manager->update_setting( $user_id, 'bf_business_slug', $slug );
                 }
             }
 
-            // Log the user in
             wp_set_current_user( $user_id, $email );
             wp_set_auth_cookie( $user_id, true, is_ssl() );
 

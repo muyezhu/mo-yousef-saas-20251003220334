@@ -35,12 +35,9 @@ if ( isset( $_GET['invitation_token'] ) ) {
             $inviter_id = absint( $invitation_data['inviter_id'] );
             $is_invitation = true;
 
-            // Try to get inviter's business name or display name
             $inviter_user = get_userdata($inviter_id);
             $inviter_display_name = $inviter_user ? $inviter_user->display_name : __('their business', 'mobooking');
-            // A more specific business name could be stored in user meta if available.
-            // For now, using display name or a generic term.
-
+            
             $invitation_message = sprintf(
                 esc_html__( 'You have been invited to join %s. Please complete your registration below. Your email is pre-filled.', 'mobooking' ),
                 esc_html( $inviter_display_name )
@@ -48,7 +45,6 @@ if ( isset( $_GET['invitation_token'] ) ) {
 
         } else {
             $invitation_error = esc_html__( 'Invalid or expired invitation token. Please proceed with normal registration or request a new invitation.', 'mobooking' );
-            // Invalidate token so it's not accidentally used
             $invitation_token = null;
         }
     } else {
@@ -56,8 +52,8 @@ if ( isset( $_GET['invitation_token'] ) ) {
         $invitation_token = null;
     }
 }
-
 ?>
+
 <main id="main" class="site-main">
     <div id="mobooking-register-form-container">
         <h2><?php
@@ -78,33 +74,85 @@ if ( isset( $_GET['invitation_token'] ) ) {
 
         <form id="mobooking-register-form">
             <?php if ( $is_invitation && $invitation_token ) : ?>
+                <!-- Worker Registration Form -->
                 <input type="hidden" name="inviter_id" id="mobooking-inviter-id" value="<?php echo esc_attr( $inviter_id ); ?>" />
                 <input type="hidden" name="assigned_role" id="mobooking-assigned-role" value="<?php echo esc_attr( $assigned_role ); ?>" />
                 <input type="hidden" name="invitation_token" id="mobooking-invitation-token" value="<?php echo esc_attr( $invitation_token ); ?>" />
-            <?php endif; ?>
+                
+                <div class="form-group">
+                    <label for="mobooking-user-email"><?php esc_html_e( 'Email Address', 'mobooking' ); ?></label>
+                    <input type="email" name="email" id="mobooking-user-email" class="input" value="<?php echo esc_attr( $worker_email ); ?>" required readonly />
+                </div>
+                <div class="form-group">
+                    <label for="mobooking-user-pass"><?php esc_html_e( 'Password (min. 8 characters)', 'mobooking' ); ?></label>
+                    <input type="password" name="password" id="mobooking-user-pass" class="input" value="" required />
+                </div>
+                <div class="form-group">
+                    <label for="mobooking-user-pass-confirm"><?php esc_html_e( 'Confirm Password', 'mobooking' ); ?></label>
+                    <input type="password" name="password_confirm" id="mobooking-user-pass-confirm" class="input" value="" required />
+                </div>
+                <div class="form-group">
+                    <input type="submit" name="wp-submit" id="mobooking-wp-submit-register" class="button button-primary" value="<?php esc_attr_e( 'Register', 'mobooking' ); ?>" />
+                </div>
+            <?php else: ?>
+                <!-- Multi-Step Business Registration Form -->
+                <div class="progress-bar">
+                    <div class="progress-step active" data-step="1">1</div>
+                    <div class="progress-step" data-step="2">2</div>
+                    <div class="progress-step" data-step="3">3</div>
+                </div>
 
-            <p class="register-email">
-                <label for="mobooking-user-email"><?php esc_html_e( 'Email Address', 'mobooking' ); ?></label>
-                <input type="email" name="email" id="mobooking-user-email" class="input" value="<?php echo esc_attr( $worker_email ); ?>" required <?php if ( $is_invitation && !empty($worker_email) ) echo 'readonly'; ?> />
-            </p>
-            <p class="register-password">
-                <label for="mobooking-user-pass"><?php esc_html_e( 'Password (min. 8 characters)', 'mobooking' ); ?></label>
-                <input type="password" name="password" id="mobooking-user-pass" class="input" value="" required />
-            </p>
-            <p class="register-password-confirm">
-                <label for="mobooking-user-pass-confirm"><?php esc_html_e( 'Confirm Password', 'mobooking' ); ?></label>
-                <input type="password" name="password_confirm" id="mobooking-user-pass-confirm" class="input" value="" required />
-            </p>
-            <p class="register-submit">
-                <input type="submit" name="wp-submit" id="mobooking-wp-submit-register" class="button button-primary" value="<?php esc_attr_e( 'Register', 'mobooking' ); ?>" />
-            </p>
+                <div class="form-step active" data-step="1">
+                    <div class="form-group">
+                        <label for="mobooking-first-name"><?php esc_html_e( 'First Name', 'mobooking' ); ?></label>
+                        <input type="text" name="first_name" id="mobooking-first-name" class="input" value="" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="mobooking-last-name"><?php esc_html_e( 'Last Name', 'mobooking' ); ?></label>
+                        <input type="text" name="last_name" id="mobooking-last-name" class="input" value="" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="mobooking-user-email"><?php esc_html_e( 'Email Address', 'mobooking' ); ?></label>
+                        <input type="email" name="email" id="mobooking-user-email" class="input" value="" required />
+                    </div>
+                    <div class="form-group">
+                        <button type="button" class="button next-btn"><?php esc_html_e( 'Next', 'mobooking' ); ?></button>
+                    </div>
+                </div>
+
+                <div class="form-step" data-step="2">
+                    <div class="form-group">
+                        <label for="mobooking-company-name"><?php esc_html_e( 'Company Name', 'mobooking' ); ?></label>
+                        <input type="text" name="company_name" id="mobooking-company-name" class="input" value="" required />
+                    </div>
+                    <div class="form-group button-group">
+                        <button type="button" class="button back-btn"><?php esc_html_e( 'Back', 'mobooking' ); ?></button>
+                        <button type="button" class="button next-btn"><?php esc_html_e( 'Next', 'mobooking' ); ?></button>
+                    </div>
+                </div>
+
+                <div class="form-step" data-step="3">
+                    <div class="form-group">
+                        <label for="mobooking-user-pass"><?php esc_html_e( 'Password (min. 8 characters)', 'mobooking' ); ?></label>
+                        <input type="password" name="password" id="mobooking-user-pass" class="input" value="" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="mobooking-user-pass-confirm"><?php esc_html_e( 'Confirm Password', 'mobooking' ); ?></label>
+                        <input type="password" name="password_confirm" id="mobooking-user-pass-confirm" class="input" value="" required />
+                    </div>
+                    <div class="form-group button-group">
+                        <button type="button" class="button back-btn"><?php esc_html_e( 'Back', 'mobooking' ); ?></button>
+                        <input type="submit" name="wp-submit" id="mobooking-wp-submit-register" class="button button-primary" value="<?php esc_attr_e( 'Register', 'mobooking' ); ?>" />
+                    </div>
+                </div>
+            <?php endif; ?>
             <div id="mobooking-register-message" style="display:none;"></div>
         </form>
-        <p>
-            <?php esc_html_e( 'Already have an account?', 'mobooking' ); ?>
-            <a href="<?php echo esc_url( home_url( '/login/' ) ); // Assuming a page with slug 'login' uses page-login.php ?>"><?php esc_html_e( 'Log In', 'mobooking' ); ?></a>
-        </p>
+        <div class="form-footer">
+            <p><?php esc_html_e( 'Already have an account?', 'mobooking' ); ?> <a href="<?php echo esc_url( home_url( '/login/' ) ); ?>"><?php esc_html_e( 'Log In', 'mobooking' ); ?></a></p>
+        </div>
     </div>
 </main>
+
 <?php
 get_footer();

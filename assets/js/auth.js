@@ -45,23 +45,58 @@ jQuery(document).ready(function($) {
         });
     }
 
-    // Registration form handler will be added here later
     const $registerForm = $('#mobooking-register-form');
     const $registerMessageDiv = $('#mobooking-register-message');
 
     if ($registerForm.length) {
+        // Multi-step form logic
+        if ($registerForm.find('.progress-bar').length) {
+            let currentStep = 1;
+            const $formSteps = $registerForm.find('.form-step');
+            const $progressSteps = $registerForm.find('.progress-step');
+
+            const showStep = (step) => {
+                $formSteps.removeClass('active').hide();
+                $formSteps.filter(`[data-step="${step}"]`).addClass('active').show();
+                $progressSteps.removeClass('active');
+                $progressSteps.filter(`[data-step="${step}"]`).addClass('active');
+            };
+
+            $registerForm.find('.next-btn').on('click', function() {
+                let isValid = true;
+                $formSteps.filter(`[data-step="${currentStep}"]`).find('input[required]').each(function() {
+                    if (!$(this).val()) {
+                        isValid = false;
+                        $registerMessageDiv.addClass('error').html('Please fill out all required fields.').show();
+                        return false;
+                    }
+                });
+
+                if (isValid) {
+                    $registerMessageDiv.hide().empty();
+                    currentStep++;
+                    if (currentStep <= $formSteps.length) {
+                        showStep(currentStep);
+                    }
+                }
+            });
+
+            $registerForm.find('.back-btn').on('click', function() {
+                currentStep--;
+                if (currentStep >= 1) {
+                    showStep(currentStep);
+                }
+            });
+        }
+
+        // Form submission logic (handles both single-step and multi-step)
         $registerForm.on('submit', function(e) {
             e.preventDefault();
             $registerMessageDiv.hide().removeClass('error success').empty();
 
-            const email = $('#mobooking-user-email').val();
             const password = $('#mobooking-user-pass').val();
             const passwordConfirm = $('#mobooking-user-pass-confirm').val();
 
-            if (!email || !password || !passwordConfirm) {
-                $registerMessageDiv.addClass('error').html('All fields are required.').show();
-                return;
-            }
             if (password !== passwordConfirm) {
                 $registerMessageDiv.addClass('error').html('Passwords do not match.').show();
                 return;
@@ -71,24 +106,22 @@ jQuery(document).ready(function($) {
                 return;
             }
 
-
             const formData = {
                 action: 'mobooking_register',
-                email: email,
+                email: $('#mobooking-user-email').val(),
                 password: password,
                 password_confirm: passwordConfirm,
+                first_name: $('#mobooking-first-name').val(),
+                last_name: $('#mobooking-last-name').val(),
+                company_name: $('#mobooking-company-name').val(),
                 nonce: mobooking_auth_params.register_nonce
             };
 
-            // Check for invitation fields
             const inviterId = $('#mobooking-inviter-id').val();
-            const assignedRole = $('#mobooking-assigned-role').val();
-            const invitationToken = $('#mobooking-invitation-token').val();
-
-            if (inviterId && assignedRole && invitationToken) {
+            if (inviterId) {
                 formData.inviter_id = inviterId;
-                formData.role_to_assign = assignedRole;
-                formData.invitation_token = invitationToken;
+                formData.role_to_assign = $('#mobooking-assigned-role').val();
+                formData.invitation_token = $('#mobooking-invitation-token').val();
             }
 
             $.ajax({
